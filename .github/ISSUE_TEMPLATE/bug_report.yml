@@ -1,0 +1,76 @@
+name: Bug report
+description: Something is broken or does not behave as documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please search the existing issues first — and if this is a
+        security problem, do not open a public issue; contact the maintainer privately
+        instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the actual behaviour.
+      placeholder: When I ..., the project ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands or taps, in order.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area affected
+      options:
+        - Interface management (monitor mode, channels)
+        - Scanning / target discovery
+        - WPA/WPA2 handshake capture
+        - Evil Twin / captive portal
+        - PMKID / WPA3 module
+        - Database / reporting
+        - Installation
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, runtime version, device or browser.
+      placeholder: e.g. Kali Linux 2026.1 / Python 3.12
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or traceback
+      description: Paste the output, or drag in a screenshot. It will be rendered as code.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I am running the latest version of the project.
+          required: false

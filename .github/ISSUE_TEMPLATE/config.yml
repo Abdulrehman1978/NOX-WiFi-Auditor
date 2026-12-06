@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and general discussion
+    url: https://github.com/abodjmal2004/NOX-WiFi-Auditor/discussions
+    about: Ask a question or share how you are using the project.

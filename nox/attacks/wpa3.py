@@ -1,6 +1,6 @@
 import subprocess
 import os
-from ..core.ui import print_status, print_success, print_error
+from ..core.ui import print_status, print_success, print_error, print_warning
 from ..core.config import Config
 
 class WPA3Attack:

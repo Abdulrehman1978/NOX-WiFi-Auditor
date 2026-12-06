@@ -1,7 +1,21 @@
+# Captures and wordlists generated at runtime
 nox_captures/
+*.cap
+*.pcap
+*.pcapng
+*.csv
+*.netxml
+*.kismet.netxml
+
+# Python
 *.pyc
 __pycache__/
-.DS_Store
+*.egg-info/
+.venv/
+venv/
+
+# Logs and editor files
 *.log
-*.cap
-*.pcapng
+.DS_Store
+.vscode/
+.idea/

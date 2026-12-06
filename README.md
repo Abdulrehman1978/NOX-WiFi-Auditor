@@ -6,6 +6,7 @@
   <img src="https://img.shields.io/badge/NOX-WiFi--Auditor-blue?style=for-the-badge&logo=wi-fi&logoColor=white" alt="NOX Badge">
   <img src="https://img.shields.io/github/license/abodjmal2004/NOX-WiFi-Auditor?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/github/stars/abodjmal2004/NOX-WiFi-Auditor?style=for-the-badge" alt="Stars">
+  <a href="https://github.com/abodjmal2004/NOX-WiFi-Auditor/actions/workflows/ci.yml"><img src="https://github.com/abodjmal2004/NOX-WiFi-Auditor/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 <p align="center">
@@ -111,10 +112,24 @@ sudo python3 nox-auditor.py
 
 ---
 
+## 🤝 Contributing
+
+New modules, hardware fixes, and documentation are all welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request — the short version is: keep modules self-contained under `nox/`, never hard-code an interface name, and test against your own lab network. Good starting points are the issues labelled [`good first issue`](https://github.com/abodjmal2004/NOX-WiFi-Auditor/labels/good%20first%20issue).
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+
+---
+
+## 📜 License
+
+Released under the [MIT License](LICENSE) — Copyright (c) 2026 Abd Alrahman Shohada. Use it legally, and keep the license notice in forks and redistributions.
+
+---
+
 ## 👤 Developer & Support
 
 <div align="center">
-  <p><strong>Developed by Abod jamal</strong></p>
+  <p><strong>Developed by Abd Alrahman Shohada</strong></p>
   <a href="https://t.me/G0C_C">
     <img src="https://img.shields.io/badge/Telegram-Join%20Channel-blue?style=for-the-badge&logo=telegram" alt="Telegram">
   </a>
