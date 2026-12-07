@@ -6,7 +6,7 @@ import html
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from .models.target import Target
 
@@ -35,6 +35,25 @@ RECOMMENDATIONS: Dict[str, str] = {
     "open": "Open network: traffic is unencrypted. Use a VPN or a captive portal with isolation.",
     "unknown": "Encryption could not be classified; inspect the device manually.",
 }
+
+
+def filter_targets(
+    targets: Iterable[Target],
+    min_signal: Optional[int] = None,
+    encryption: Optional[Set[str]] = None,
+    hide_hidden: bool = False,
+) -> List[Target]:
+    """Apply the same optional signal, encryption and hidden-network filters to any target list."""
+    filtered = []
+    for target in targets:
+        if min_signal is not None and target.power < min_signal:
+            continue
+        if encryption is not None and classify_encryption(target.encryption) not in encryption:
+            continue
+        if hide_hidden and target.essid.strip().casefold() in ("", "<hidden>"):
+            continue
+        filtered.append(target)
+    return filtered
 
 
 @dataclass

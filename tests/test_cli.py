@@ -87,6 +87,24 @@ def test_report_command_json_roundtrip(tmp_path, capsys):
     assert cli.main(["report", "-i", str(first), "-f", "html", "-o", str(tmp_path / "r.html")]) == 0
 
 
+def test_report_command_applies_requested_filters(tmp_path):
+    output = tmp_path / "filtered.md"
+    code = cli.main(["report", "-i", str(FIXTURE), "-f", "md", "-o", str(output),
+                     "--min-signal", "-60", "--encryption", "wpa2,wpa3", "--hide-hidden"])
+    text = output.read_text(encoding="utf-8")
+    assert code == 0
+    assert "HomeNet" in text
+    assert "Office5" in text
+    assert "<Hidden>" not in text
+    assert "Cafe" not in text
+
+
+def test_encryption_filter_rejects_unknown_category():
+    with pytest.raises(SystemExit) as error:
+        cli.build_parser().parse_args(["report", "-i", str(FIXTURE), "--encryption", "wpa2,wat"])
+    assert error.value.code == 2
+
+
 def test_report_command_missing_file(tmp_path, capsys):
     assert cli.main(["report", "-i", str(tmp_path / "nope.json")]) == 1
     assert "input not found" in capsys.readouterr().err
