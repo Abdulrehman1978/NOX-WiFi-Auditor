@@ -111,8 +111,11 @@ Every command is non-interactive and safe to run from a script, a cron job or a 
 sudo nox-auditor scan -i wlan0mon -d 60 -f json -o scan.json --authorized
 nox-auditor report -i scan.json -f md -o report.md
 nox-auditor report -i scan.json -f html -o report.html
+nox-auditor report -i scan.json -f md -o nearby.md --min-signal -70 --encryption wpa2,wpa3 --hide-hidden
 nox-auditor doctor
 ```
+
+`--min-signal` keeps networks at or above the given dBm value. `--encryption` accepts comma-separated categories (`wep`, `wpa`, `wpa2`, `wpa3`, `open`, `unknown`), and `--hide-hidden` removes networks without a visible SSID. The same filters are available on `scan` and `report`.
 
 `report` also accepts a raw `airodump-ng` CSV, so you can audit a capture made earlier:
 

@@ -16,7 +16,7 @@ from typing import List, Optional, Sequence
 from . import __version__
 from .core.dependencies import check_tools, doctor_text, missing_required, platform_supported
 from .parser import parse_airodump_csv
-from .report import ScanReport
+from .report import ScanReport, filter_targets
 from .scanner.capture import ScanError, run_scan, scan_available
 
 LEGAL_NOTICE = (
@@ -26,6 +26,28 @@ LEGAL_NOTICE = (
 )
 
 FORMATS = ("json", "md", "html")
+ENCRYPTION_CATEGORIES = {"wep", "wpa", "wpa2", "wpa3", "open", "unknown"}
+
+
+def parse_encryption_filter(value: str) -> set[str]:
+    categories = [item.strip().lower() for item in value.split(",")]
+    if not categories or any(item not in ENCRYPTION_CATEGORIES for item in categories):
+        allowed = ", ".join(sorted(ENCRYPTION_CATEGORIES))
+        raise argparse.ArgumentTypeError(f"choose comma-separated encryption categories from: {allowed}")
+    return set(categories)
+
+
+def _add_report_filters(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--min-signal", type=int, metavar="DBM",
+                        help="keep networks with signal at least this strong, e.g. -70")
+    parser.add_argument("--encryption", type=parse_encryption_filter, metavar="CATEGORIES",
+                        help="comma-separated categories: wpa2,wpa3")
+    parser.add_argument("--hide-hidden", action="store_true", help="omit networks without a visible SSID")
+
+
+def _filter_report_targets(targets, args) -> list:
+    return filter_targets(targets, min_signal=args.min_signal,
+                          encryption=args.encryption, hide_hidden=args.hide_hidden)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,12 +66,14 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("-f", "--format", choices=FORMATS, default="json", help="output format (default json)")
     scan.add_argument("-o", "--output", help="write to a file instead of stdout")
     scan.add_argument("--authorized", action="store_true", help="confirm you have permission to audit nearby networks")
+    _add_report_filters(scan)
 
     report = sub.add_parser("report", help="turn a scan report (or raw airodump CSV) into a report")
     report.add_argument("-i", "--input", required=True, help="scan JSON or airodump-ng CSV file")
     report.add_argument("-f", "--format", choices=FORMATS, default="md", help="output format (default md)")
     report.add_argument("-o", "--output", help="write to a file instead of stdout")
     report.add_argument("--interface", default="unknown", help="interface name to record in the report")
+    _add_report_filters(report)
 
     sub.add_parser("doctor", help="check the external tools this framework needs")
     sub.add_parser("interactive", help="start the classic interactive menu (needs root)")
@@ -88,9 +112,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
     except (ScanError, ValueError) as error:
         print(f"scan failed: {error}", file=sys.stderr)
         return 1
+    captured_count = len(targets)
+    targets = _filter_report_targets(targets, args)
     report = ScanReport.create(args.interface, targets, duration=elapsed, version=__version__)
     _write(report.render(args.format), args.output)
-    print(f"captured {len(targets)} networks in {elapsed:.1f}s", file=sys.stderr)
+    print(f"captured {captured_count} networks in {elapsed:.1f}s", file=sys.stderr)
     return 0
 
 
@@ -104,6 +130,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     except (ValueError, KeyError) as error:
         print(f"could not read report: {error}", file=sys.stderr)
         return 1
+    report.targets = _filter_report_targets(report.targets, args)
     _write(report.render(args.format), args.output)
     return 0
 
