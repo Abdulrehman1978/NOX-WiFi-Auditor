@@ -153,6 +153,10 @@ class AuditEngine:
                 return targets
         return []
 
+    def latest_targets(self) -> List[Target]:
+        """Targets from the newest recon capture in the output directory."""
+        return self._collect_targets()
+
     # -- sessions ---------------------------------------------------------
     def export(self, session_id: str) -> Dict[str, object]:
         return self.store.export(session_id)

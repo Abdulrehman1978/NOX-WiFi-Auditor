@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from nox.engine.config import NoxConfig
 from nox.engine.engine import AuditEngine
@@ -93,3 +94,13 @@ def test_unknown_report_format(tmp_path):
         pass
     else:  # pragma: no cover
         raise AssertionError("unknown format should raise")
+
+
+def test_latest_targets_reads_the_newest_recon_csv(tmp_path):
+    config = NoxConfig(authorized=True, dry_run=True, output_dir=str(tmp_path))
+    engine = AuditEngine(config=config, runner=DryRunRunner(), output_dir=str(tmp_path))
+    assert engine.latest_targets() == []
+    fixture = Path(__file__).parent / "fixtures" / "sample.csv"
+    (tmp_path / "recon-20261207-120000.csv").write_text(fixture.read_text())
+    targets = engine.latest_targets()
+    assert targets and targets[0].essid == "HomeNet"

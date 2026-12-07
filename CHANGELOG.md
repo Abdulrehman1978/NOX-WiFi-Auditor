@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-08
+
+### Added
+- Session reports now include the networks from the newest recon capture, so
+  `report --session` and the web report show the target table too.
+
+### Changed
+- Alternative tools (bully for WPS, systemctl) are marked optional and no
+  longer make a feature look unready.
+- Tool versions are cleaned before display; binaries that do not support
+  `--version` now show `-` instead of usage noise.
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed
@@ -89,6 +101,7 @@ everything below is new around it.
 - Duplicate inline CSV parsing in the interactive scanner is kept for live
   display, but the canonical parser is now `nox.parser`.
 
+[2.0.2]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.2
 [2.0.1]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.1
 [2.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.0
 [1.1.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.1.0

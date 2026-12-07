@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -21,27 +22,28 @@ class Tool:
     package: str
     features: Tuple[str, ...] = ()
     required: bool = False
-    version_args: Tuple[str, ...] = ("--version",)
+    optional: bool = False
+    version_args: Optional[Tuple[str, ...]] = ("--version",)
 
 
 TOOLS: Dict[str, Tool] = {
-    "airmon-ng": Tool("airmon-ng", "monitor-mode management", "aircrack-ng", ("recon", "handshake", "deauth", "pmkid")),
-    "airodump-ng": Tool("airodump-ng", "discovery and capture", "aircrack-ng", ("recon", "handshake"), required=True),
-    "aireplay-ng": Tool("aireplay-ng", "deauthentication and injection", "aircrack-ng", ("deauth", "handshake")),
+    "airmon-ng": Tool("airmon-ng", "monitor-mode management", "aircrack-ng", ("recon", "handshake", "deauth", "pmkid"), version_args=None),
+    "airodump-ng": Tool("airodump-ng", "discovery and capture", "aircrack-ng", ("recon", "handshake"), required=True, version_args=None),
+    "aireplay-ng": Tool("aireplay-ng", "deauthentication and injection", "aircrack-ng", ("deauth", "handshake"), version_args=None),
     "hcxdumptool": Tool("hcxdumptool", "fast PMKID/handshake capture", "hcxdumptool", ("pmkid",)),
     "hcxpcapngtool": Tool("hcxpcapngtool", "pcapng to hashcat conversion", "hcxtools", ("pmkid", "handshake")),
     "hashcat": Tool("hashcat", "offline WPA cracking", "hashcat", ("crack",)),
-    "wash": Tool("wash", "WPS access point discovery", "reaver", ("wps",)),
-    "reaver": Tool("reaver", "WPS attacks", "reaver", ("wps",)),
-    "bully": Tool("bully", "WPS pixie dust alternative", "bully", ("wps",)),
-    "hostapd": Tool("hostapd", "rogue access point", "hostapd", ("evil_twin",)),
+    "wash": Tool("wash", "WPS access point discovery", "reaver", ("wps",), version_args=None),
+    "reaver": Tool("reaver", "WPS attacks", "reaver", ("wps",), version_args=None),
+    "bully": Tool("bully", "WPS pixie dust alternative", "bully", ("wps",), optional=True),
+    "hostapd": Tool("hostapd", "rogue access point", "hostapd", ("evil_twin",), version_args=("-v",)),
     "hostapd-mana": Tool("hostapd-mana", "EAP/enterprise rogue AP", "hostapd-mana", ("enterprise",)),
     "dnsmasq": Tool("dnsmasq", "DHCP/DNS for rogue AP", "dnsmasq", ("evil_twin", "enterprise")),
     "kismet": Tool("kismet", "passive wireless monitoring", "kismet", ("passive",)),
     "bettercap": Tool("bettercap", "MITM and WiFi caplets", "bettercap", ("bettercap",)),
     "responder": Tool("responder", "LLMNR/NBT-NS/mDNS poisoning", "responder", ("responder",)),
     "iw": Tool("iw", "interface and regulatory control", "iw", ("recon", "deauth")),
-    "systemctl": Tool("systemctl", "stop conflicting services", "systemd", ("recon",)),
+    "systemctl": Tool("systemctl", "stop conflicting services", "systemd", ("recon",), optional=True),
 }
 
 
@@ -57,6 +59,17 @@ class ToolStatus:
         return self.path is not None
 
 
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+NOISE = ("unrecognized option", "invalid option", "for help", "usage:", "please install")
+
+
+def _clean_version(text: str) -> str:
+    line = ANSI_RE.sub("", text or "").strip().splitlines()[0] if (text or "").strip() else ""
+    if not line or any(marker in line.lower() for marker in NOISE):
+        return ""
+    return line[:80]
+
+
 def _read_version(binary: str, args: Sequence[str]) -> str:
     try:
         completed = subprocess.run(
@@ -68,8 +81,7 @@ def _read_version(binary: str, args: Sequence[str]) -> str:
         )
     except (OSError, subprocess.SubprocessError):
         return ""
-    text = (completed.stdout or completed.stderr or "").strip()
-    return text.splitlines()[0][:80] if text else ""
+    return _clean_version(completed.stdout or completed.stderr or "")
 
 
 def detect(names: Optional[Sequence[str]] = None) -> List[ToolStatus]:
@@ -77,7 +89,7 @@ def detect(names: Optional[Sequence[str]] = None) -> List[ToolStatus]:
     for name in names or TOOLS:
         tool = TOOLS[name]
         path = shutil.which(tool.binary)
-        version = _read_version(tool.binary, tool.version_args) if path else ""
+        version = _read_version(tool.binary, tool.version_args) if path and tool.version_args is not None else ""
         statuses.append(ToolStatus(name=name, tool=tool, path=path, version=version))
     return statuses
 
@@ -92,7 +104,7 @@ def missing_for(features: Sequence[str]) -> List[str]:
     return [
         tool.binary
         for tool in TOOLS.values()
-        if wanted.intersection(tool.features) and shutil.which(tool.binary) is None
+        if not tool.optional and wanted.intersection(tool.features) and shutil.which(tool.binary) is None
     ]
 
 
@@ -121,7 +133,7 @@ def readiness(features: Sequence[str]) -> Dict[str, Dict[str, object]]:
     statuses = status_map()
     report: Dict[str, Dict[str, object]] = {}
     for feature in features:
-        tools = tools_for(feature)
+        tools = [tool for tool in tools_for(feature) if not tool.optional]
         missing = [t.binary for t in tools if not statuses[t.binary].installed]
         report[feature] = {
             "ready": not missing,

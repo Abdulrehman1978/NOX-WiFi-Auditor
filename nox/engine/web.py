@@ -192,7 +192,9 @@ def create_app(engine: AuditEngine) -> FastAPI:
             exported = engine.export(session_id)
         except KeyError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
-        report = AuditReport.from_export(exported, tool_version=__version__)
+        report = AuditReport.from_export(
+            exported, targets=engine.latest_targets(), tool_version=__version__
+        )
         media = {"json": "application/json", "md": "text/markdown", "html": "text/html"}[format]
         return PlainTextResponse(report.render(format), media_type=media)
 

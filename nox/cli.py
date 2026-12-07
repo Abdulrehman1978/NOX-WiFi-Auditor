@@ -251,7 +251,9 @@ def cmd_report(args: argparse.Namespace) -> int:
         except KeyError as error:
             print(str(error), file=sys.stderr)
             return 1
-        audit_report = AuditReport.from_export(exported, tool_version=__version__)
+        audit_report = AuditReport.from_export(
+            exported, targets=engine.latest_targets(), tool_version=__version__
+        )
         _write(audit_report.render(args.format), args.output)
         return 0
     path = Path(args.input)

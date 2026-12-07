@@ -36,3 +36,19 @@ def test_doctor_text_lists_binaries():
     text = capabilities.doctor_text()
     assert "airodump-ng" in text
     assert "required missing" in text
+
+
+def test_version_output_is_cleaned():
+    assert capabilities._clean_version("wash: unrecognized option '--version'") == ""
+    assert capabilities._clean_version("\x1b[1mhostapd v2.10\x1b[0m") == "hostapd v2.10"
+    assert capabilities._clean_version("") == ""
+
+
+def test_optional_tools_are_not_required_for_readiness(monkeypatch):
+    class FakeStatus:
+        installed = False
+
+    monkeypatch.setattr(capabilities, "status_map", lambda: {name: FakeStatus() for name in capabilities.TOOLS})
+    report = capabilities.readiness(["wps"])
+    assert "bully" not in report["wps"]["missing"]
+    assert "wash" in report["wps"]["missing"]
