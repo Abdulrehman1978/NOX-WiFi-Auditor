@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-08
+
+### Added
+- `--min-signal`, `--encryption wpa2,wpa3` and `--hide-hidden` filters for both
+  `scan` and `report`, sharing one `filter_targets` helper (#6, #10).
+
+### Fixed
+- CI runs on ubuntu-22.04 so the Python 3.9 job can find its interpreter.
+
+### Thanks
+- [@Abdulrehman1978](https://github.com/Abdulrehman1978) for the filters and tests.
+
 ## [1.0.0] - 2026-12-07
 
 First release as an installable package. The interactive framework is unchanged;
@@ -33,4 +45,5 @@ everything below is new around it.
 - Duplicate inline CSV parsing in the interactive scanner is kept for live
   display, but the canonical parser is now `nox.parser`.
 
+[1.1.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.0.0

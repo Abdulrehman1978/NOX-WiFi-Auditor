@@ -128,6 +128,9 @@ nox-auditor report -i capture-01.csv -f html -o audit.html
 | `nox-auditor doctor` | Checks every external tool, prints the exact `apt install` line |
 | `nox-auditor scan` | Fixed-duration capture, parsed and rendered in `json`, `md` or `html` |
 | `nox-auditor report` | Converts a scan JSON or a raw airodump CSV into a report |
+| `--min-signal -70` | Keep only networks at least this strong |
+| `--encryption wpa2,wpa3` | Keep only the given encryption classes |
+| `--hide-hidden` | Drop networks without a visible SSID |
 | `nox-auditor interactive` | The classic menu (same as `sudo python3 nox-auditor.py`) |
 
 Reports include a table of every network (SSID, BSSID, channel, signal, encryption, clients) and plain-language recommendations: WEP is flagged as broken, WPA/TKIP as deprecated, open networks as unencrypted, WPA3 as current. The JSON report is versioned (`"schema": 1`) so other tools can consume it.
