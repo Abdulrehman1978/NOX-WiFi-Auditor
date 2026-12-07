@@ -2,19 +2,26 @@
 
 ``nox-auditor`` exposes small, scriptable commands next to the interactive
 menu. Everything that needs hardware is behind an explicit ``--authorized``
-flag, and everything that does not need hardware (reports, environment
-checks) works on any machine, which is what the test suite exercises.
+flag, active attacks are feature flags that are off by default, and dry-run is
+the default so the first contact with the tool is always safe.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from . import __version__
 from .core.dependencies import check_tools, doctor_text, missing_required, platform_supported
+from .engine.capabilities import doctor_text as engine_doctor_text
+from .engine.config import FEATURES, NoxConfig
+from .engine.engine import AuditEngine
+from .engine.modules import MODULES, names as module_names
+from .engine.reporting import AuditReport
+from .models.target import Target
 from .parser import parse_airodump_csv
 from .report import ScanReport, filter_targets
 from .scanner.capture import ScanError, run_scan, scan_available
@@ -37,6 +44,20 @@ def parse_encryption_filter(value: str) -> set[str]:
     return set(categories)
 
 
+def _csv_list(value: str) -> List[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _parse_options(values: Sequence[str]) -> Dict[str, str]:
+    options: Dict[str, str] = {}
+    for item in values or []:
+        if "=" not in item:
+            raise argparse.ArgumentTypeError(f"option must be key=value: {item!r}")
+        key, value = item.split("=", 1)
+        options[key.strip()] = value.strip()
+    return options
+
+
 def _add_report_filters(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--min-signal", type=int, metavar="DBM",
                         help="keep networks with signal at least this strong, e.g. -70")
@@ -48,6 +69,59 @@ def _add_report_filters(parser: argparse.ArgumentParser) -> None:
 def _filter_report_targets(targets, args) -> list:
     return filter_targets(targets, min_signal=args.min_signal,
                           encryption=args.encryption, hide_hidden=args.hide_hidden)
+
+
+def _add_config_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--config", help="path to nox.json (default ~/.config/nox/nox.json)")
+    parser.add_argument("--out-dir", help="directory for sessions, captures and reports")
+    parser.add_argument("--enable", action="append", default=[], metavar="FEATURE",
+                        help="enable a feature for this run (repeatable or comma separated)")
+    parser.add_argument("--disable", action="append", default=[], metavar="FEATURE",
+                        help="disable a feature for this run (repeatable or comma separated)")
+    parser.add_argument("--authorized", action="store_true", help="confirm you have written permission")
+    parser.add_argument("--scope-bssid", action="append", default=[], metavar="BSSID",
+                        help="allow only this BSSID (repeatable)")
+    parser.add_argument("--scope-ssid", action="append", default=[], metavar="SSID",
+                        help="allow only this SSID (repeatable)")
+    parser.add_argument("--allow-any-target", action="store_true",
+                        help="accept responsibility for every target when no scope is set")
+
+
+def _add_target_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--bssid", help="target BSSID")
+    parser.add_argument("--essid", help="target ESSID")
+    parser.add_argument("--channel", default="1", help="target channel (default 1)")
+    parser.add_argument("--power", type=int, default=-60, help="recorded signal (default -60)")
+    parser.add_argument("--encryption", default="WPA2", help="recorded encryption (default WPA2)")
+
+
+def _load_config(args: argparse.Namespace) -> NoxConfig:
+    config = NoxConfig.load(Path(args.config).expanduser() if args.config else None)
+    for group in getattr(args, "enable", []) or []:
+        for name in _csv_list(group):
+            config.set_feature(name, True)
+    for group in getattr(args, "disable", []) or []:
+        for name in _csv_list(group):
+            config.set_feature(name, False)
+    if getattr(args, "authorized", False):
+        config.authorized = True
+    if getattr(args, "allow_any_target", False):
+        config.allow_any_target = True
+    if getattr(args, "scope_bssid", None):
+        config.add_scope(bssids=args.scope_bssid)
+    if getattr(args, "scope_ssid", None):
+        config.add_scope(ssids=args.scope_ssid)
+    if getattr(args, "interface", None):
+        config.interface = args.interface
+    if getattr(args, "dry_run", None) is not None:
+        config.dry_run = bool(args.dry_run)
+    if getattr(args, "out_dir", None):
+        config.output_dir = args.out_dir
+    return config
+
+
+def _engine(config: NoxConfig) -> AuditEngine:
+    return AuditEngine(config=config, logger=lambda message: print(f"[nox] {message}", file=sys.stderr))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,14 +142,62 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--authorized", action="store_true", help="confirm you have permission to audit nearby networks")
     _add_report_filters(scan)
 
-    report = sub.add_parser("report", help="turn a scan report (or raw airodump CSV) into a report")
-    report.add_argument("-i", "--input", required=True, help="scan JSON or airodump-ng CSV file")
+    report = sub.add_parser("report", help="render a scan file or a stored audit session")
+    source = report.add_mutually_exclusive_group(required=True)
+    source.add_argument("-i", "--input", help="scan JSON or airodump-ng CSV file")
+    source.add_argument("--session", help="audit session id (see 'sessions')")
     report.add_argument("-f", "--format", choices=FORMATS, default="md", help="output format (default md)")
     report.add_argument("-o", "--output", help="write to a file instead of stdout")
     report.add_argument("--interface", default="unknown", help="interface name to record in the report")
+    report.add_argument("--config", help="path to nox.json")
+    report.add_argument("--out-dir", help="directory that holds nox.sqlite3")
     _add_report_filters(report)
 
     sub.add_parser("doctor", help="check the external tools this framework needs")
+
+    features = sub.add_parser("features", help="list, enable or disable capabilities")
+    features.add_argument("--config", help="path to nox.json")
+    features.add_argument("--enable", action="append", default=[], metavar="FEATURE")
+    features.add_argument("--disable", action="append", default=[], metavar="FEATURE")
+    features.add_argument("--save", action="store_true", help="persist changes to the config file")
+    features.add_argument("--json", action="store_true", help="machine readable output")
+
+    modules = sub.add_parser("modules", help="list the audit modules")
+    modules.add_argument("--json", action="store_true", help="machine readable output")
+
+    plan = sub.add_parser("plan", help="print the commands an audit would run (always dry run)")
+    _add_config_args(plan)
+    _add_target_args(plan)
+    plan.add_argument("-i", "--interface", help="wireless interface in monitor mode")
+    plan.add_argument("-m", "--module", action="append", default=[], help="module name (repeatable or comma separated)")
+    plan.add_argument("--option", action="append", default=[], metavar="KEY=VALUE", help="module option")
+
+    audit = sub.add_parser("audit", help="run a full audit and store it as a session")
+    _add_config_args(audit)
+    _add_target_args(audit)
+    audit.add_argument("-i", "--interface", help="wireless interface in monitor mode")
+    audit.add_argument("-m", "--module", action="append", default=[], help="module name (repeatable or comma separated)")
+    audit.add_argument("--execute", action="store_true", help="really run commands (default: dry run)")
+    audit.add_argument("--no-dry-run", dest="dry_run", action="store_false", default=None,
+                       help="same as --execute")
+    audit.add_argument("--option", action="append", default=[], metavar="KEY=VALUE", help="module option")
+    audit.add_argument("-f", "--format", choices=FORMATS, default="md", help="report format (default md)")
+    audit.add_argument("-o", "--output", help="write the report to this file")
+    audit.add_argument("--notes", default="", help="free-form note stored with the session")
+
+    sub.add_parser("sessions", help="list stored audit sessions").add_argument("--out-dir")
+    show = sub.add_parser("show", help="print one session as JSON")
+    show.add_argument("session_id")
+    show.add_argument("--out-dir")
+
+    web = sub.add_parser("web", help="serve the dashboard and REST API")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument("--config", help="path to nox.json")
+    web.add_argument("--out-dir", help="directory that holds nox.sqlite3")
+    web.add_argument("--authorized", action="store_true", help="allow live runs from the dashboard")
+    web.add_argument("--execute", action="store_true", help="allow real (non dry-run) runs")
+
     sub.add_parser("interactive", help="start the classic interactive menu (needs root)")
     return parser
 
@@ -121,6 +243,17 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    if args.session:
+        config = _load_config(argparse.Namespace(config=args.config, out_dir=args.out_dir))
+        engine = _engine(config)
+        try:
+            exported = engine.export(args.session)
+        except KeyError as error:
+            print(str(error), file=sys.stderr)
+            return 1
+        audit_report = AuditReport.from_export(exported, tool_version=__version__)
+        _write(audit_report.render(args.format), args.output)
+        return 0
     path = Path(args.input)
     if not path.exists():
         print(f"input not found: {path}", file=sys.stderr)
@@ -138,7 +271,173 @@ def cmd_report(args: argparse.Namespace) -> int:
 def cmd_doctor(_: argparse.Namespace) -> int:
     statuses = check_tools()
     print(doctor_text(statuses))
+    print()
+    print(engine_doctor_text())
     return 0 if not missing_required(statuses) else 1
+
+
+def cmd_features(args: argparse.Namespace) -> int:
+    config = _load_config(argparse.Namespace(config=args.config))
+    for group in args.enable or []:
+        for name in _csv_list(group):
+            config.set_feature(name, True)
+    for group in args.disable or []:
+        for name in _csv_list(group):
+            config.set_feature(name, False)
+    if args.save:
+        print(f"saved {config.save(Path(args.config).expanduser() if args.config else None)}", file=sys.stderr)
+    if args.json:
+        print(json.dumps(config.features, indent=2))
+        return 0
+    engine = _engine(config)
+    print(f"{'feature':14} {'state':8} {'tools':6} description")
+    for item in engine.feature_table():
+        state = "on" if item["enabled"] else "off"
+        ready = "ready" if item["ready"] else "missing"
+        missing = f" ({', '.join(item['missing'])})" if item["missing"] else ""
+        print(f"{item['name']:14} {state:8} {ready:6} {item['description']}{missing}")
+    return 0
+
+
+def cmd_modules(args: argparse.Namespace) -> int:
+    if args.json:
+        print(json.dumps([
+            {
+                "name": module.name,
+                "description": module.description,
+                "feature": module.feature,
+                "requires": list(module.requires),
+                "needs_target": module.needs_target,
+                "active": module.active,
+                "available": module.available(),
+            }
+            for module in MODULES
+        ], indent=2))
+        return 0
+    print(f"{'module':14} {'feature':12} {'target':8} description")
+    for module in MODULES:
+        target = "yes" if module.needs_target else "no"
+        print(f"{module.name:14} {str(module.feature):12} {target:8} {module.description}")
+    return 0
+
+
+def _selected_modules(values: Sequence[str]) -> Optional[List[str]]:
+    if not values:
+        return None
+    selected: List[str] = []
+    for group in values:
+        selected.extend(_csv_list(group))
+    unknown = [name for name in selected if name not in module_names()]
+    if unknown:
+        raise ValueError("unknown modules: " + ", ".join(unknown))
+    return selected
+
+
+def _target_from_args(args: argparse.Namespace) -> Optional[Target]:
+    if not args.bssid and not args.essid:
+        return None
+    return Target(
+        bssid=args.bssid or "",
+        channel=args.channel,
+        power=args.power,
+        encryption=args.encryption,
+        essid=args.essid or "<Hidden>",
+    )
+
+
+def _run_engine(args: argparse.Namespace, dry_run: bool) -> int:
+    config = _load_config(args)
+    config.dry_run = dry_run
+    if not config.authorized:
+        print("Refusing to run: pass --authorized after confirming you have written permission.", file=sys.stderr)
+        return 2
+    engine = _engine(config)
+    target = _target_from_args(args)
+    options = _parse_options(args.option)
+    try:
+        outcome = engine.run(modules=_selected_modules(args.module), target=target, options=options, notes=args.notes)
+    except PermissionError as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 2
+    except (ValueError, KeyError) as error:
+        print(f"audit failed: {error}", file=sys.stderr)
+        return 1
+
+    if config.dry_run:
+        for result in outcome.results:
+            if result.commands:
+                print(f"\n# {result.module}")
+                for command in result.commands:
+                    print(command)
+    summary = outcome.summary
+    print(
+        f"\nsession {outcome.session.id}: {summary['total']} findings, "
+        f"risk {summary['score']}/100 (grade {summary['grade']}), worst {summary['worst']}",
+        file=sys.stderr,
+    )
+    if not config.dry_run:
+        exported = engine.export(outcome.session.id)
+        report = AuditReport.from_export(exported, targets=outcome.targets, tool_version=__version__)
+        _write(report.render(args.format), args.output)
+    return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    config = _load_config(args)
+    config.dry_run = True
+    config.authorized = True
+    engine = _engine(config)
+    target = _target_from_args(args)
+    outcome = engine.run(modules=_selected_modules(args.module), target=target,
+                         options=_parse_options(args.option), mode="plan")
+    for result in outcome.results:
+        status = "skip" if not result.executed else "run"
+        print(f"\n# {result.module} [{status}] {result.skipped_reason}")
+        for command in result.commands:
+            print(command)
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    return _run_engine(args, dry_run=not (args.execute or args.dry_run is False))
+
+
+def cmd_sessions(args: argparse.Namespace) -> int:
+    config = _load_config(argparse.Namespace(config=None, out_dir=args.out_dir))
+    engine = _engine(config)
+    rows = engine.store.list_sessions(limit=50)
+    if not rows:
+        print("no sessions yet")
+        return 0
+    print(f"{'id':14} {'started':22} {'interface':14} {'mode':8} {'dry':4} findings")
+    for session in rows:
+        summary = engine.store.findings(session.id)
+        print(
+            f"{session.id:14} {session.started_at:22} {session.interface:14} {session.mode:8} "
+            f"{'yes' if session.dry_run else 'no':4} {len(summary)}"
+        )
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    config = _load_config(argparse.Namespace(config=None, out_dir=args.out_dir))
+    engine = _engine(config)
+    try:
+        print(engine.store.export_json(args.session_id))
+    except KeyError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    from .engine.web import serve
+
+    config = _load_config(argparse.Namespace(config=args.config, out_dir=args.out_dir))
+    config.authorized = args.authorized
+    config.dry_run = not args.execute
+    serve(_engine(config), host=args.host, port=args.port)
+    return 0
 
 
 def cmd_interactive(_: argparse.Namespace) -> int:
@@ -150,8 +449,24 @@ def cmd_interactive(_: argparse.Namespace) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    handlers = {"scan": cmd_scan, "report": cmd_report, "doctor": cmd_doctor, "interactive": cmd_interactive}
-    return handlers[args.command](args)
+    handlers = {
+        "scan": cmd_scan,
+        "report": cmd_report,
+        "doctor": cmd_doctor,
+        "features": cmd_features,
+        "modules": cmd_modules,
+        "plan": cmd_plan,
+        "audit": cmd_audit,
+        "sessions": cmd_sessions,
+        "show": cmd_show,
+        "web": cmd_web,
+        "interactive": cmd_interactive,
+    }
+    try:
+        return handlers[args.command](args)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":  # pragma: no cover

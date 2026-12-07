@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.8+-blue.svg?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square&logo=python&logoColor=white" alt="Python">
   <img src="https://img.shields.io/badge/Platform-Linux-lightgrey.svg?style=flat-square&logo=linux&logoColor=white" alt="Platform">
 </p>
 
@@ -35,18 +35,38 @@
 
 ## 🚀 Key Features
 
-### 🛠 Core Capabilities
-- 📡 **Smart Interface Management**: Automatic monitor mode activation, conflict resolution, and multi-interface support.
-- 🔍 **Advanced Live Scanning**: Real-time discovery of APs and clients with signal strength tracking.
-- 💾 **Persistent Database**: Full SQLite integration to store discovered targets, captured handshakes, and cracked credentials.
-- 🕵️ **Hidden SSID Reveal**: Intelligent de-cloaking of hidden networks via active probe request capturing.
+NOX v2 is an **audit engine**, not a pile of scripts. Every capability is a module
+with a feature flag, a tool dependency, a command builder and a finding parser,
+and every run is stored as a reproducible session. See
+[docs/FEATURES.md](docs/FEATURES.md) for the comparison with bettercap, Wifite2,
+Airgeddon, Wifiphisher, aircrack-ng, hcxdumptool, Kismet and Responder.
 
-### ⚡ Attack Vectors
-- 🤝 **WPA/WPA2 Handshake**: Automated capture with smart deauthentication loops.
-- 🏗 **Evil Twin (Rogue AP)**: Advanced captive portal with automated DNS hijacking and IPTables routing.
-- 🎯 **PMKID Attack**: Silent, clientless hash capturing for modern WPA auditing.
-- 🔐 **WPA3 (SAE) Support**: Experimental support for the latest wireless security standards.
-- ⌨️ **Instant Cracking**: Prioritized custom wordlists for rapid validation during assessments.
+| Area | What NOX does |
+| --- | --- |
+| Discovery | airodump-ng capture with encryption findings; hidden SSID detection |
+| Passive | Kismet headless capture and `.netxml` import |
+| PMKID | hcxdumptool capture, hcxpcapngtool conversion, hash count findings |
+| Handshake | channel-targeted capture, bounded deauth, hashcat 22000 conversion |
+| Deauth test | capped burst that proves 802.11w/MFP is missing (opt-in) |
+| WPS | wash discovery and reaver pixie dust (opt-in) |
+| Evil twin | generated hostapd + dnsmasq + captive portal set (opt-in) |
+| Enterprise | hostapd-mana profile and EAP credential capture (opt-in) |
+| Responder | LLMNR/NBT-NS/mDNS poisoning, analyze mode by default (opt-in) |
+| Cracking | hashcat 22000/2500 with potfile, rules and masks |
+| MITM | bettercap caplet generation |
+| Reporting | one JSON/Markdown/HTML report with findings, risk score and grade |
+| Dashboard | REST API and single-page web UI with live feature toggles |
+| Safety | dry-run default, scope allow-list, bounded commands, command audit trail |
+
+### Why NOX and not one more script?
+
+The established tools are excellent at **execution**; almost none of them treats
+an engagement as a **record**: a session with the exact commands that ran, the
+captures that were written, findings with severity, a 0-100 risk score and a
+report you can hand to a client. NOX orchestrates the best binary for each job
+instead of reimplementing packet capture, and keeps everything testable without
+hardware through a dry-run runner. The comparison table and the roadmap are in
+[docs/FEATURES.md](docs/FEATURES.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
@@ -56,6 +76,8 @@
 NOX-WiFi-Auditor/
 ├── nox/
 │   ├── core/       # Configuration, Database, and UI logic
+│   ├── engine/     # Feature flags, modules, sessions, scoring, reporting, web
+│   │   └── modules # recon, passive, pmkid, handshake, deauth, wps, evil twin, enterprise, responder, crack, bettercap
 │   ├── interface/  # Wireless hardware management
 │   ├── scanner/    # Network discovery and analysis
 │   ├── attacks/    # Attack vector implementations
@@ -83,10 +105,10 @@ nox-auditor doctor
 ### Requirements
 - **OS**: Kali Linux, Parrot Security, or any Linux with monitor mode and packet injection.
 - **Hardware**: a wireless adapter that supports **monitor mode** and **packet injection**.
-- **Tools**: `aircrack-ng`, `iw`; optional `hcxdumptool`, `hcxtools`, `hashcat`, `hostapd`, `dnsmasq`.
+- **Tools**: `aircrack-ng`, `iw`; optional `hcxdumptool`, `hcxtools`, `hashcat`, `hostapd`, `hostapd-mana`, `dnsmasq`, `kismet`, `reaver`, `wash`, `bettercap`, `responder`.
 
 ```bash
-sudo apt update && sudo apt install aircrack-ng iw hcxdumptool hcxtools hashcat hostapd dnsmasq -y
+sudo apt update && sudo apt install aircrack-ng iw hcxdumptool hcxtools hashcat hostapd dnsmasq kismet reaver bettercap -y
 nox-auditor doctor      # tells you exactly what is missing
 ```
 
@@ -135,6 +157,75 @@ nox-auditor report -i capture-01.csv -f html -o audit.html
 
 Reports include a table of every network (SSID, BSSID, channel, signal, encryption, clients) and plain-language recommendations: WEP is flagged as broken, WPA/TKIP as deprecated, open networks as unencrypted, WPA3 as current. The JSON report is versioned (`"schema": 1`) so other tools can consume it.
 
+### The audit engine (v2)
+
+`audit` runs any combination of modules, stores everything in a SQLite session and
+renders a report. It is a **dry run by default**: it prints every command it would
+run. Add `--execute` only when you have a scope and written permission.
+
+```bash
+# 1. See what would run - no hardware needed, nothing is executed
+nox-auditor plan -m recon,pmkid -i wlan0mon
+
+# 2. Real recon on your own lab
+sudo nox-auditor audit -m recon,passive -i wlan0mon --authorized --execute \
+  --scope-ssid HomeLab -f html -o lab-report.html
+
+# 3. Target one AP: handshake + PMKID + WPS check
+sudo nox-auditor audit -m handshake,pmkid,wps -i wlan0mon \
+  --bssid aa:bb:cc:dd:ee:ff --essid HomeLab --channel 6 \
+  --scope-bssid aa:bb:cc:dd:ee:ff --authorized --execute
+
+# 4. Crack the captured hashes
+sudo nox-auditor audit -m crack --option hash_file=./nox-out/hs-*.22000 \
+  --option wordlist=/usr/share/wordlists/rockyou.txt --authorized --execute
+
+# 5. Read sessions back
+nox-auditor sessions
+nox-auditor report --session <id> -f md
+nox-auditor show <id>            # full JSON export
+```
+
+Every feature can be switched off, per run or permanently:
+
+```bash
+nox-auditor features                       # table: state + missing tools
+nox-auditor features --disable deauth,responder --save
+nox-auditor audit ... --enable deauth      # for one run only
+```
+
+Active attacks (`deauth`, `evil_twin`, `enterprise`, `responder`) are **off by
+default**. Target modules require the target to be inside the scope allow-list
+(`--scope-bssid` / `--scope-ssid`), and a live run without a scope is refused
+unless you pass `--allow-any-target` and accept responsibility.
+
+### Web dashboard
+
+```bash
+pipx install "nox-wifi-auditor[web]"
+nox-auditor web --authorized --execute --host 127.0.0.1 --port 8765
+```
+
+The dashboard shows feature readiness (which binaries are missing), lets you
+toggle features, starts audits, lists sessions with their risk score and opens
+the HTML/Markdown report. The same data is available over the REST API
+(`/api/status`, `/api/features/{name}`, `/api/run`, `/api/sessions/{id}/report`).
+Set `NOX_WEB_TOKEN` to require an `X-NOX-Token` header, and keep the bind
+address on localhost.
+
+### Library use of the engine
+
+```python
+from nox.engine import AuditEngine, NoxConfig
+from nox.engine.runner import DryRunRunner
+
+config = NoxConfig(interface="wlan0mon", authorized=True, dry_run=True)
+engine = AuditEngine(config=config, runner=DryRunRunner(), output_dir="nox-out")
+outcome = engine.run(modules=["recon", "pmkid"])
+print(outcome.summary)          # score, grade, worst severity
+print(outcome.results[0].commands)
+```
+
 ### Interactive mode
 
 ```bash
@@ -160,10 +251,17 @@ print(ScanReport.create("wlan0mon", targets).to_markdown())
 - [x] Installable package on PyPI with a scriptable CLI.
 - [x] JSON / Markdown / HTML audit reports.
 - [x] Environment doctor and CI test suite.
+- [x] Audit engine: feature flags, scope, dry-run runner, sessions (v2.0).
+- [x] Modules for recon, Kismet, PMKID, handshake, deauth, WPS, evil twin, enterprise, Responder, hashcat, bettercap (v2.0).
+- [x] Unified report with risk score and grade, plus `report --session` (v2.0).
+- [x] Web dashboard and REST API (v2.0).
 - [ ] Multi-interface simultaneous scanning and attacking.
-- [ ] PDF export for client-facing audit reports.
-- [ ] Direct Hashcat integration for GPU-accelerated cracking.
-- [ ] WPS and rogue-AP detection in the report.
+- [ ] Live scan streaming over websockets.
+- [ ] Plugin entry points for third-party modules.
+- [ ] PDF export and attack profiles (quick / full / stealth).
+
+The full plan, design principles and stability guarantees live in
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 

@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-08
+
+NOX becomes an audit platform: the same CLI still works, but underneath it is a
+feature-flagged engine that orchestrates the best tool for each job and records
+every engagement as a reproducible session. See `docs/FEATURES.md` for the
+comparison with bettercap, Wifite2, Airgeddon, Wifiphisher, aircrack-ng,
+hcxdumptool, Kismet and Responder, and `docs/ROADMAP.md` for the plan.
+
+### Added
+- `nox.engine`: config with feature flags and scope rules, dry-run/subprocess
+  runners with a global runtime budget, tool registry with per-feature
+  readiness, SQLite sessions (events, commands, captures, findings), severity
+  model and 0-100 risk score with grade.
+- Modules: `recon`, `passive` (Kismet + `.netxml`), `pmkid`, `handshake`,
+  `deauth` (bounded), `wps` + `wps-pixie`, `evil-twin` (hostapd + dnsmasq +
+  captive portal), `enterprise` (hostapd-mana), `responder`, `crack` (hashcat
+  22000/2500) and `bettercap` (generated caplet).
+- New CLI commands: `features`, `modules`, `plan`, `audit`, `sessions`,
+  `show`, `web`; `report --session` renders a stored session.
+- Web dashboard and REST API (`pip install "nox-wifi-auditor[web]"`), with
+  feature toggles, tool readiness, audit runs and session reports.
+- Unified report (schema 2) with findings, risk score, grade, captures and
+  commands.
+
+### Changed
+- Dry run is the default for `audit`; `--execute` is required for real runs.
+- Active attacks (`deauth`, `evil_twin`, `enterprise`, `responder`) are off by
+  default and must be enabled per run or in the config.
+- Live runs require a scope (`--scope-bssid` / `--scope-ssid`) unless
+  `--allow-any-target` is passed explicitly.
+- `doctor` now also prints the engine tool registry.
+
+### Fixed
+- `wash` parsing keeps the vendor column out of the ESSID.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added
@@ -45,5 +80,6 @@ everything below is new around it.
 - Duplicate inline CSV parsing in the interactive scanner is kept for live
   display, but the canonical parser is now `nox.parser`.
 
+[2.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.0
 [1.1.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.0.0

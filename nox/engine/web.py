@@ -1,0 +1,234 @@
+"""Web dashboard and REST API (optional dependency: fastapi + uvicorn).
+
+The dashboard is deliberately a single page served by the same process: it
+reads feature readiness, toggles feature flags, starts an audit in the
+background and lists past sessions with their reports.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Dict, List, Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+from .. import __version__
+from ..models.target import Target
+from .engine import AuditEngine
+from .findings import summarize
+from .reporting import AuditReport
+
+DASHBOARD = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOX dashboard</title>
+<style>
+:root{--bg:#0b0d10;--card:#14181d;--line:#232a32;--text:#e8edf3;--muted:#8b97a5;--accent:#ff2d55;--ok:#2fd27a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:.8rem;padding:1.1rem 2rem;border-bottom:1px solid var(--line)}
+header h1{font-size:1.1rem;margin:0;letter-spacing:.02em}header .dot{width:.55rem;height:.55rem;border-radius:50%;background:var(--accent)}
+header .ver{color:var(--muted);font-size:.8rem;margin-left:auto}
+main{padding:1.5rem 2rem;max-width:1200px;margin:0 auto}
+section{margin-bottom:2rem}h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 .8rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:.8rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.9rem 1rem}
+.card h3{font-size:.9rem;margin:0 0 .35rem;display:flex;align-items:center;gap:.5rem}
+.card p{color:var(--muted);font-size:.8rem;margin:0 0 .7rem;min-height:2.2em}
+.badge{font-size:.68rem;padding:.1rem .45rem;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.badge.on{color:var(--ok);border-color:#1d5c3c}.badge.warn{color:#ffb454;border-color:#5c4414}
+.switch{display:flex;align-items:center;gap:.6rem;font-size:.78rem;color:var(--muted)}
+.toggle{appearance:none;flex:0 0 auto;width:38px;height:20px;margin:0;padding:0;border-radius:999px;background:#2a323b;position:relative;cursor:pointer;transition:.2s;border:0}
+.toggle:checked{background:var(--ok)}.toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.toggle:checked::after{transform:translateX(18px)}
+table{border-collapse:collapse;width:100%;background:var(--card);border-radius:12px;overflow:hidden;font-size:.85rem}
+th,td{padding:.6rem .8rem;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em}
+code{font-size:.8rem;color:#c7d2de}a{color:#6bc8ff}
+form.run{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.7rem;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem}
+label{display:flex;flex-direction:column;gap:.3rem;font-size:.75rem;color:var(--muted)}
+input:not(.toggle),select{background:#0b0e12;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:.55rem .6rem;font-size:.85rem}
+button{grid-column:1/-1;background:var(--accent);border:0;border-radius:9px;color:#fff;padding:.7rem;font-weight:600;cursor:pointer}
+pre{background:#0b0e12;border:1px solid var(--line);border-radius:10px;padding:.8rem;overflow:auto;font-size:.78rem;max-height:340px}
+.muted{color:var(--muted);font-size:.82rem}
+</style></head><body>
+<header><span class="dot"></span><h1>NOX WiFi Auditor</h1><span class="ver" id="ver"></span></header>
+<main>
+<section><h2>Run an audit</h2>
+<form class="run" id="runform">
+<label>Interface<input name="interface" id="iface" value="wlan0mon"></label>
+<label>BSSID (optional)<input name="bssid" id="bssid" placeholder="aa:bb:cc:dd:ee:ff"></label>
+<label>ESSID (optional)<input name="essid" id="essid" placeholder="MyLab"></label>
+<label>Modules (comma separated)<input name="modules" id="modules" placeholder="recon,pmkid,wps"></label>
+<label>Dry run<select id="dryrun"><option value="true">yes (print commands)</option><option value="false">no (execute)</option></select></label>
+<button type="submit">Start</button>
+</form>
+<p class="muted" id="runmsg"></p></section>
+<section><h2>Features</h2><div class="grid" id="features"></div></section>
+<section><h2>Tools</h2><table><thead><tr><th>Binary</th><th>Purpose</th><th>Status</th><th>Version</th></tr></thead><tbody id="tools"></tbody></table></section>
+<section><h2>Sessions</h2><table><thead><tr><th>ID</th><th>Started</th><th>Interface</th><th>Mode</th><th>Risk</th><th></th></tr></thead><tbody id="sessions"></tbody></table></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+async function loadStatus() {
+  const s = await api('/api/status');
+  $('ver').textContent = 'v' + s.version + (s.latest_session ? ' · last session ' + s.latest_session.id : '');
+  $('iface').value = s.interface;
+  $('features').innerHTML = s.features.map(f => `
+    <div class="card"><h3>${f.name.replace(/_/g, '-')} <span class="badge ${f.ready ? 'on' : 'warn'}">${f.ready ? 'ready' : 'missing tools'}</span></h3>
+    <p>${f.description}</p>
+    <div class="switch"><input class="toggle" type="checkbox" ${f.enabled ? 'checked' : ''} onchange="toggleFeature('${f.name}', this.checked)">
+    <span>${f.enabled ? 'enabled' : 'disabled'}</span></div></div>`).join('');
+  $('tools').innerHTML = s.tools.map(t => `<tr><td><code>${t.binary}</code></td><td>${t.purpose}</td>
+    <td>${t.installed ? 'installed' : 'missing'}</td><td class="muted">${t.version || '-'}</td></tr>`).join('');
+}
+async function toggleFeature(name, enabled) {
+  await api('/api/features/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({enabled})});
+  loadStatus();
+}
+async function loadSessions() {
+  const s = await api('/api/sessions');
+  $('sessions').innerHTML = s.sessions.map(x => `<tr><td><code>${x.id}</code></td><td>${x.started_at}</td>
+    <td>${x.interface}</td><td>${x.mode}${x.dry_run ? ' (dry)' : ''}</td><td>${x.risk ?? '-'}</td>
+    <td><a href="/api/sessions/${x.id}/report?format=md" target="_blank">report</a></td></tr>`).join('') || '<tr><td colspan="6">No sessions yet.</td></tr>';
+}
+$('runform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('runmsg').textContent = 'running...';
+  const body = {
+    interface: $('iface').value,
+    bssid: $('bssid').value || null,
+    essid: $('essid').value || null,
+    modules: $('modules').value ? $('modules').value.split(',').map(x => x.trim()).filter(Boolean) : null,
+    dry_run: $('dryrun').value === 'true'
+  };
+  try {
+    const out = await api('/api/run', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    $('runmsg').innerHTML = `session <code>${out.session.id}</code> · ${out.summary.total} findings · risk ${out.summary.score} (${out.summary.grade}) · <a href="/api/sessions/${out.session.id}/report?format=html" target="_blank">open report</a>`;
+    loadSessions();
+  } catch (err) { $('runmsg').textContent = 'failed: ' + err.message; }
+});
+loadStatus(); loadSessions();
+</script></body></html>"""
+
+
+class FeatureToggle(BaseModel):
+    enabled: bool
+
+
+class RunRequest(BaseModel):
+    interface: Optional[str] = None
+    modules: Optional[List[str]] = None
+    bssid: Optional[str] = None
+    essid: Optional[str] = None
+    channel: Optional[str] = None
+    power: int = -60
+    encryption: str = "WPA2"
+    dry_run: Optional[bool] = None
+    options: Dict[str, str] = Field(default_factory=dict)
+
+
+def create_app(engine: AuditEngine) -> FastAPI:
+    app = FastAPI(title="NOX WiFi Auditor", version=__version__)
+    token = os.environ.get("NOX_WEB_TOKEN", "")
+
+    def auth(x_nox_token: Optional[str] = Header(default=None)) -> None:
+        if token and x_nox_token != token:
+            raise HTTPException(status_code=401, detail="invalid or missing X-NOX-Token header")
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> str:
+        return DASHBOARD
+
+    @app.get("/api/status", dependencies=[Depends(auth)])
+    def status() -> JSONResponse:
+        latest = engine.latest_session()
+        payload = {
+            "version": __version__,
+            "interface": engine.config.interface,
+            "dry_run": engine.config.dry_run,
+            "authorized": engine.config.authorized,
+            "scope": {"bssids": engine.config.scope_bssids, "ssids": engine.config.scope_ssids},
+            "features": engine.feature_table(),
+            "tools": engine.tools(),
+            "latest_session": latest.to_dict() if latest else None,
+        }
+        return JSONResponse(payload)
+
+    @app.post("/api/features/{name}", dependencies=[Depends(auth)])
+    def set_feature(name: str, toggle: FeatureToggle) -> JSONResponse:
+        try:
+            engine.config.set_feature(name, toggle.enabled)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return JSONResponse({"name": name, "enabled": toggle.enabled})
+
+    @app.get("/api/sessions", dependencies=[Depends(auth)])
+    def sessions() -> JSONResponse:
+        items = []
+        for session in engine.store.list_sessions():
+            findings = engine.store.findings(session.id)
+            summary = summarize(findings)
+            data = session.to_dict()
+            data.update({"risk": summary["score"], "grade": summary["grade"], "findings": summary["total"]})
+            items.append(data)
+        return JSONResponse({"sessions": items})
+
+    @app.get("/api/sessions/{session_id}", dependencies=[Depends(auth)])
+    def session_detail(session_id: str) -> JSONResponse:
+        try:
+            return JSONResponse(engine.export(session_id))
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.get("/api/sessions/{session_id}/report", dependencies=[Depends(auth)])
+    def session_report(session_id: str, format: str = Query(default="md", pattern="^(json|md|html)$")) -> PlainTextResponse:
+        try:
+            exported = engine.export(session_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        report = AuditReport.from_export(exported, tool_version=__version__)
+        media = {"json": "application/json", "md": "text/markdown", "html": "text/html"}[format]
+        return PlainTextResponse(report.render(format), media_type=media)
+
+    @app.post("/api/run", dependencies=[Depends(auth)])
+    async def run(request: RunRequest) -> JSONResponse:
+        if request.interface:
+            engine.config.interface = request.interface
+        if request.dry_run is not None:
+            engine.config.dry_run = request.dry_run
+        target = None
+        if request.bssid or request.essid:
+            target = Target(
+                bssid=request.bssid or "",
+                channel=request.channel or "1",
+                power=request.power,
+                encryption=request.encryption,
+                essid=request.essid or "<Hidden>",
+            )
+        try:
+            outcome = await run_in_threadpool(
+                engine.run,
+                modules=request.modules,
+                target=target,
+                options=request.options,
+                mode="web",
+            )
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from error
+        except (ValueError, KeyError) as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return JSONResponse(outcome.to_dict())
+
+    return app
+
+
+def serve(engine: AuditEngine, host: str = "127.0.0.1", port: int = 8765) -> None:
+    import uvicorn
+
+    uvicorn.run(create_app(engine), host=host, port=port, log_level="info")

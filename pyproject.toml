@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nox-wifi-auditor"
-version = "1.1.0"
-description = "Modular wireless auditing framework for WPA/WPA2/WPA3: scanning, handshakes, PMKID and reports"
+version = "2.0.0"
+description = "Modular wireless auditing framework: recon, PMKID, handshakes, WPS, evil twin, enterprise EAP, hashcat and reports"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Abd Alrahman Shohada", email = "abodjmal2004@users.noreply.github.com" }]
-keywords = ["wifi", "security", "pentest", "wpa2", "wpa3", "aircrack-ng", "wireless", "audit"]
+keywords = ["wifi", "security", "pentest", "wpa2", "wpa3", "pmkid", "wps", "hashcat", "wireless", "audit"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
@@ -26,6 +26,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "build>=1.2", "twine>=5"]
+web = ["fastapi>=0.110", "uvicorn>=0.29"]
 
 [project.urls]
 Homepage = "https://github.com/abodjmal2004/NOX-WiFi-Auditor"
@@ -43,6 +44,8 @@ packages = [
   "nox",
   "nox.attacks",
   "nox.core",
+  "nox.engine",
+  "nox.engine.modules",
   "nox.interface",
   "nox.models",
   "nox.scanner",

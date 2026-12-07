@@ -26,3 +26,5 @@ build/
 
 # Test fixtures are data, not captures
 !tests/fixtures/*.csv
+
+nox-out/
