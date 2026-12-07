@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-08
+
+### Fixed
+- SQLite connections are now closed after every operation instead of relying on
+  garbage collection. This stops file-descriptor growth in long sessions and
+  removes the Python 3.13 resource warnings that broke the test matrix.
+- Web tests skip cleanly when the FastAPI test client dependencies are absent
+  instead of failing collection.
+
 ## [2.0.0] - 2026-12-08
 
 NOX becomes an audit platform: the same CLI still works, but underneath it is a
@@ -80,6 +89,7 @@ everything below is new around it.
 - Duplicate inline CSV parsing in the interactive scanner is kept for live
   display, but the canonical parser is now `nox.parser`.
 
+[2.0.1]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.1
 [2.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v2.0.0
 [1.1.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/abodjmal2004/NOX-WiFi-Auditor/releases/tag/v1.0.0

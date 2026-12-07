@@ -1,7 +1,10 @@
 import pytest
 
 fastapi = pytest.importorskip("fastapi")
-from fastapi.testclient import TestClient  # noqa: E402
+try:
+    from fastapi.testclient import TestClient  # noqa: E402
+except Exception:  # pragma: no cover - depends on starlette/httpx pairing
+    pytest.skip("fastapi TestClient dependencies are not installed", allow_module_level=True)
 
 from nox.engine.config import NoxConfig  # noqa: E402
 from nox.engine.engine import AuditEngine  # noqa: E402

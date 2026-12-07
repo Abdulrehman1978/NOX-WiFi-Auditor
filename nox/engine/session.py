@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -100,11 +101,21 @@ class SessionStore:
         with self._connect() as connection:
             connection.executescript(SCHEMA)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
+        """Open a connection, commit on success and always close it.
+
+        ``sqlite3.Connection`` as a context manager commits but does not close,
+        which leaks file descriptors and trips Python 3.13's resource warnings.
+        """
         connection = sqlite3.connect(str(self.path), timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA journal_mode=WAL")
-        return connection
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
 
     # -- sessions ---------------------------------------------------------
     def create_session(self, interface: str, mode: str = "audit", dry_run: bool = True, notes: str = "") -> Session:
