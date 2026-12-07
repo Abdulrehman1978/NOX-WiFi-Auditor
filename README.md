@@ -206,12 +206,20 @@ pipx install "nox-wifi-auditor[web]"
 nox-auditor web --authorized --execute --host 127.0.0.1 --port 8765
 ```
 
+![NOX dashboard](assets/screenshots/dashboard.png)
+
 The dashboard shows feature readiness (which binaries are missing), lets you
 toggle features, starts audits, lists sessions with their risk score and opens
 the HTML/Markdown report. The same data is available over the REST API
 (`/api/status`, `/api/features/{name}`, `/api/run`, `/api/sessions/{id}/report`).
 Set `NOX_WEB_TOKEN` to require an `X-NOX-Token` header, and keep the bind
 address on localhost.
+
+![NOX audit report](assets/screenshots/report.png)
+
+The same run as a report, with findings, risk score, grade, networks and captures.
+
+![NOX CLI](assets/screenshots/cli.png)
 
 ### Library use of the engine
 
