@@ -7,6 +7,8 @@
   <img src="https://img.shields.io/github/license/abodjmal2004/NOX-WiFi-Auditor?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/github/stars/abodjmal2004/NOX-WiFi-Auditor?style=for-the-badge" alt="Stars">
   <a href="https://github.com/abodjmal2004/NOX-WiFi-Auditor/actions/workflows/ci.yml"><img src="https://github.com/abodjmal2004/NOX-WiFi-Auditor/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/nox-wifi-auditor/"><img src="https://img.shields.io/pypi/v/nox-wifi-auditor?style=for-the-badge" alt="PyPI"></a>
+  <a href="https://pypi.org/project/nox-wifi-auditor/"><img src="https://img.shields.io/pypi/pyversions/nox-wifi-auditor?style=for-the-badge" alt="Python"></a>
 </p>
 
 <p align="center">
@@ -67,42 +69,95 @@ NOX-WiFi-Auditor/
 
 ---
 
-## 📥 Installation & Setup
+## 📥 Installation
+
+### From PyPI (recommended)
+
+```bash
+pipx install nox-wifi-auditor
+nox-auditor doctor
+```
+
+`pipx` keeps the tool isolated; plain `pip install nox-wifi-auditor` works too, and the repository is still the place for the latest code.
 
 ### Requirements
-- **OS**: Kali Linux, Parrot Security, or any Debian-based pentesting distro.
-- **Hardware**: Wireless adapter supporting **Monitor Mode** and **Packet Injection**.
+- **OS**: Kali Linux, Parrot Security, or any Linux with monitor mode and packet injection.
+- **Hardware**: a wireless adapter that supports **monitor mode** and **packet injection**.
+- **Tools**: `aircrack-ng`, `iw`; optional `hcxdumptool`, `hcxtools`, `hashcat`, `hostapd`, `dnsmasq`.
 
-### Quick Install
 ```bash
-# Clone the repository
+sudo apt update && sudo apt install aircrack-ng iw hcxdumptool hcxtools hashcat hostapd dnsmasq -y
+nox-auditor doctor      # tells you exactly what is missing
+```
+
+### From source
+
+```bash
 git clone https://github.com/abodjmal2004/NOX-WiFi-Auditor.git
-
-# Enter the directory
 cd NOX-WiFi-Auditor
-
-# Install dependencies
-sudo apt update && sudo apt install aircrack-ng wireless-tools hcxdumptool reaver python3-flask -y
+pip install -e ".[dev]"
+pytest
 ```
 
 ---
 
 ## 🎮 Usage
 
-Launch the framework with root privileges:
+### Scriptable CLI
+
+Every command is non-interactive and safe to run from a script, a cron job or a CI pipeline. Scanning needs root, a monitor-mode interface and an explicit confirmation that you are allowed to audit the area:
 
 ```bash
-sudo python3 nox-auditor.py
+sudo nox-auditor scan -i wlan0mon -d 60 -f json -o scan.json --authorized
+nox-auditor report -i scan.json -f md -o report.md
+nox-auditor report -i scan.json -f html -o report.html
+nox-auditor doctor
+```
+
+`report` also accepts a raw `airodump-ng` CSV, so you can audit a capture made earlier:
+
+```bash
+nox-auditor report -i capture-01.csv -f html -o audit.html
+```
+
+| Command | What it does |
+| --- | --- |
+| `nox-auditor doctor` | Checks every external tool, prints the exact `apt install` line |
+| `nox-auditor scan` | Fixed-duration capture, parsed and rendered in `json`, `md` or `html` |
+| `nox-auditor report` | Converts a scan JSON or a raw airodump CSV into a report |
+| `nox-auditor interactive` | The classic menu (same as `sudo python3 nox-auditor.py`) |
+
+Reports include a table of every network (SSID, BSSID, channel, signal, encryption, clients) and plain-language recommendations: WEP is flagged as broken, WPA/TKIP as deprecated, open networks as unencrypted, WPA3 as current. The JSON report is versioned (`"schema": 1`) so other tools can consume it.
+
+### Interactive mode
+
+```bash
+sudo nox-auditor interactive
+```
+
+### Library use
+
+The parsers and reports are importable and hardware-free, which is what the test suite runs against:
+
+```python
+from nox.parser import parse_airodump_csv
+from nox.report import ScanReport
+
+targets = parse_airodump_csv(open("capture-01.csv").read())
+print(ScanReport.create("wlan0mon", targets).to_markdown())
 ```
 
 ---
 
 ## 🗺 Roadmap
 
+- [x] Installable package on PyPI with a scriptable CLI.
+- [x] JSON / Markdown / HTML audit reports.
+- [x] Environment doctor and CI test suite.
 - [ ] Multi-interface simultaneous scanning and attacking.
-- [ ] AI-driven attack vector selection based on signal quality.
-- [ ] Exportable PDF security audit reports.
-- [ ] Integration with Hashcat for GPU-accelerated cracking.
+- [ ] PDF export for client-facing audit reports.
+- [ ] Direct Hashcat integration for GPU-accelerated cracking.
+- [ ] WPS and rogue-AP detection in the report.
 
 ---
 

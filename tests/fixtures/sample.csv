@@ -1,0 +1,12 @@
+BSSID, First time seen, Last time seen, channel, Speed, Privacy, Cipher, Authentication, Power, # beacons, # IV, LAN IP, ID-length, ESSID, Key
+AA:BB:CC:DD:EE:01, 2026-12-07 10:00:00, 2026-12-07 10:00:30,  6,  54, WPA2, CCMP, PSK, -42,       30,        0,   0.  0.  0.  0,  10, HomeNet,
+AA:BB:CC:DD:EE:02, 2026-12-07 10:00:01, 2026-12-07 10:00:31, 11,  54, WPA3, CCMP, SAE, -55,       20,        0,   0.  0.  0.  0,   7, Office5,
+AA:BB:CC:DD:EE:03, 2026-12-07 10:00:02, 2026-12-07 10:00:32,  1,  54, WEP,  WEP,  ,   -70,       10,        4,   0.  0.  0.  0,   0, ,
+AA:BB:CC:DD:EE:01, 2026-12-07 10:00:00, 2026-12-07 10:00:30,  6,  54, WPA2, CCMP, PSK, -60,       10,        0,   0.  0.  0.  0,  10, HomeNet,
+not a row
+BB:BB:CC:DD:EE:04, 2026-12-07 10:00:03, 2026-12-07 10:00:33,  9,  54, OPN,  ,  ,   -80,        2,        0,   0.  0.  0.  0,   4, Cafe,
+
+Station MAC, First time seen, Last time seen, Power, # packets, BSSID, Probed ESSIDs
+11:22:33:44:55:66, 2026-12-07 10:00:10, 2026-12-07 10:00:30, -50, 10, AA:BB:CC:DD:EE:01, HomeNet
+22:33:44:55:66:77, 2026-12-07 10:00:11, 2026-12-07 10:00:31, -60, 5, AA:BB:CC:DD:EE:01, HomeNet
+33:44:55:66:77:88, 2026-12-07 10:00:12, 2026-12-07 10:00:32, -70, 2, AA:BB:CC:DD:EE:02, Office5

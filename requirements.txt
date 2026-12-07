@@ -1,5 +1,8 @@
-# NOX WiFi Auditor Requirements
-# Most tools are external binaries, but Python needs:
-# (Currently using standard libraries only, but adding placeholders for future expansion)
-# requests
-# scapy
+# Runtime dependencies: none. NOX drives external binaries, listed in
+# nox/core/dependencies.py and checked by `nox-auditor doctor`.
+#
+# Install the project itself with:
+#   pipx install nox-wifi-auditor
+#
+# Development:
+#   pip install -e ".[dev]"
